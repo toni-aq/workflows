@@ -34,12 +34,19 @@ jobs:
       job_display_name: "weekly synthesis"
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       GH_PAT: ${{ secrets.GH_PAT }}
       ATLASSIAN_API_TOKEN: ${{ secrets.ATLASSIAN_API_TOKEN }}
       ATLASSIAN_EMAIL: ${{ secrets.ATLASSIAN_EMAIL }}
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       DRY_RUN: ${{ secrets.DRY_RUN }}
 ```
+
+**Claude login.** Pass either secret, or both. When `CLAUDE_CODE_OAUTH_TOKEN` (made with `claude setup-token`) is
+set, runs use that Claude plan and the API key is removed from the environment. When it is empty or missing, runs use
+`ANTHROPIC_API_KEY` as before. To switch back to API billing, delete the `CLAUDE_CODE_OAUTH_TOKEN` secret in the calling
+repo; no workflow change is needed. The job log says which login a run used. On the plan login, `total_cost_usd` in the
+cost ledger is Claude Code's estimate of what the run would have cost on the API, not a charge.
 
 **Use explicit per-secret passthrough, not `secrets: inherit`.** Confirmed
 empirically (2026-08-09, `organize-squad-kb` pilot): `secrets: inherit` from
@@ -65,7 +72,7 @@ does the rest":
 
 1. **`model` job.** Clones the target repo, runs the duplicate-run guard and the pre-fetch script (the only step with
    secrets), then removes the git credential from the clone. The model runs in a separate step with only
-   `ANTHROPIC_API_KEY` and only the tools in `tools` (default `Read,Edit,Write,Glob,Grep`: no shell, no web). Its
+   the Claude login and only the tools in `tools` (default `Read,Edit,Write,Glob,Grep`: no shell, no web). Its
    changed files and `results.json` are packed into one tar and uploaded.
 2. **`finish` job**, on a fresh runner. Treats the tar as untrusted data: regular files only, nothing outside
    `apply_allow`, no `.git`, no links, size and count limits, and any violation stops everything. It writes the files into
@@ -74,6 +81,6 @@ does the rest":
 
 Scripts are in `scripts/` and are checked out at `runner_ref`. Set `runner_ref` to the same commit SHA as the `uses:` line
 (GitHub does not expose the called workflow's SHA to expressions), and pin callers to a commit SHA, not `@main`. Callers that do not set `isolate` run exactly as before. Residual risk: the model can still write any file it is
-allowed to, so everything in the allowed paths is reviewed as a draft PR before it reaches `main`; and `ANTHROPIC_API_KEY`
+allowed to, so everything in the allowed paths is reviewed as a draft PR before it reaches `main`; and the Claude login
 is in the model step, with no tool that can send it anywhere.
 
