@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
-# Isolated runner path, step 2: the model. No secrets are in this step's environment except ANTHROPIC_API_KEY, and
+# Isolated runner path, step 2: the model. No secrets are in this step's environment except the Claude login, and
 # the model only gets the file tools in TOOLS (no shell, no web), so a prompt injected through Slack or Jira text can
 # edit files in the clone and nothing else. A later job treats those edits as data.
 #
-# Env: ANTHROPIC_API_KEY REPO_NAME PROMPT_PATH TOOLS MODEL MAX_TURNS MAX_BUDGET_USD EFFORT GITHUB_OUTPUT
+# Env: CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY, REPO_NAME PROMPT_PATH TOOLS MODEL MAX_TURNS MAX_BUDGET_USD EFFORT GITHUB_OUTPUT
 # Writes /tmp/claude-output.json and /tmp/claude-exit; exits with claude's exit code.
 set -u
+# Claude login: the plan token wins when set, otherwise the API key. Only one is left in the environment, because
+# Claude Code would otherwise prefer the API key.
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  unset ANTHROPIC_API_KEY
+  echo "Claude login: plan token (CLAUDE_CODE_OAUTH_TOKEN)"
+elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  unset CLAUDE_CODE_OAUTH_TOKEN
+  echo "Claude login: Anthropic API key"
+else
+  echo "No Claude login: set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret."
+  echo "1" > /tmp/claude-exit
+  exit 1
+fi
 MODEL_FLAG=(); TURN_FLAG=(); BUDGET_FLAG=(); EFFORT_FLAG=()
 [ -n "${MODEL:-}" ] && MODEL_FLAG=(--model "$MODEL")
 [ -n "${MAX_TURNS:-}" ] && [ "$MAX_TURNS" != "0" ] && TURN_FLAG=(--max-turns "$MAX_TURNS")

@@ -107,7 +107,7 @@ on:
         required: false
         type: boolean
         default: false
-        description: "Isolated path. The model runs in its own job with no secrets except ANTHROPIC_API_KEY and only the file tools in 'tools' (no shell, no web). A second job on a fresh runner takes the files it changed as data, writes them into a clean clone, runs post_script and records the cost. Needs post_script and apply_allow. Default false keeps the original single-job behaviour."
+        description: "Isolated path. The model runs in its own job with no secrets except the Claude login (CLAUDE_CODE_OAUTH_TOKEN, or ANTHROPIC_API_KEY when that is not set) and only the file tools in 'tools' (no shell, no web). A second job on a fresh runner takes the files it changed as data, writes them into a clean clone, runs post_script and records the cost. Needs post_script and apply_allow. Default false keeps the original single-job behaviour."
       runner_ref:
         required: false
         type: string
@@ -145,7 +145,11 @@ on:
         description: "Isolated path only: folder where the model writes results.json (created before the model runs, and the file is carried to the finish job)."
     secrets:
       ANTHROPIC_API_KEY:
-        required: true
+        required: false
+        description: "Anthropic API key, billed to the API account. Used only when CLAUDE_CODE_OAUTH_TOKEN is not set."
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+        description: "Claude plan login from `claude setup-token`, billed to that Claude plan. When set, it is used instead of ANTHROPIC_API_KEY. Remove the secret to go back to the API key."
       GH_PAT:
         required: true
       ATLASSIAN_API_TOKEN:
@@ -187,6 +191,7 @@ jobs:
       - name: Run ${{ inputs.job_display_name }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_PAT: ${{ secrets.GH_PAT }}
           ATLASSIAN_API_TOKEN: ${{ secrets.ATLASSIAN_API_TOKEN }}
           ATLASSIAN_EMAIL: ${{ secrets.ATLASSIAN_EMAIL }}
@@ -257,6 +262,19 @@ jobs:
           EFFORT_FLAG=()
           if [ -n "$EFFORT" ]; then
             EFFORT_FLAG=(--effort "$EFFORT")
+          fi
+          # Claude login: the plan token wins when set, otherwise the API key. Only one is left in the environment, because
+          # Claude Code would otherwise prefer the API key.
+          if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            unset ANTHROPIC_API_KEY
+            echo "Claude login: plan token (CLAUDE_CODE_OAUTH_TOKEN)"
+          elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+            unset CLAUDE_CODE_OAUTH_TOKEN
+            echo "Claude login: Anthropic API key"
+          else
+            echo "No Claude login: set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret."
+            echo "1" > /tmp/claude-exit
+            exit 1
           fi
           # A non-zero exit (for example the turn cap) must not skip the cost lines below or the ledger step, so capture it
           # and exit with it at the end.
@@ -423,6 +441,7 @@ jobs:
         if: ${{ steps.prepare.outputs.skip != 'true' }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           REPO_NAME: ${{ inputs.repo_name }}
           PROMPT_PATH: ${{ inputs.prompt_path }}
           TOOLS: ${{ inputs.tools }}
